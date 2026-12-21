@@ -51,6 +51,9 @@ def test_capture_parser_accepts_app_only():
 
 def test_capture_dir_matches_app_capture_sh():
     script = Path.home() / ".claude/skills/app-capture/scripts/app_capture.sh"
+    if not script.is_file():
+        # 正典の app_capture.sh は MacBook にだけある(mini の local_ci には無い)
+        pytest.skip(f"app_capture.sh が無い: {script}")
     text = script.read_text(encoding="utf-8")
     volume = re.search(r'^VOLUME="([^"]+)"', text, re.M).group(1)
     out = re.search(r'^OUT="([^"]+)"', text, re.M).group(1)
