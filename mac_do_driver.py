@@ -5,7 +5,8 @@
 出力: stdout に JSON 1 行。失敗は {"ok": false, "error": ..., "code": ...} と 0 以外の終了コード。
 終了コード: 1 その他 / 2 引数の誤り(bad_args) / 3 拒否のアプリ(blocked_app) /
   4 前面にできない(not_frontmost) / 5 要素が見つからない・2 つ以上(element_changed) /
-  6 アプリが無い(no_app) / 7 パスワードの欄(secure_field) / 8 ほかの操作が動いている(busy)
+  6 アプリが無い(no_app) / 7 パスワードの欄(secure_field) / 8 ほかの操作が動いている(busy) /
+  9 外付け SSD が無い(no_volume。capture の保存先は固定で、未マウントなら内蔵へ書かず止まる)
 座標(x・y・cx・cy)はポイント(AX・CGEvent と同じ。左上が原点、負もありうる)。
 設計: atoTerminal の dev/designs/7467-macos-computer-use-design.md の §5.4・§5.5・§5.5.1・§5.6。
 """
@@ -54,8 +55,13 @@ MAX_DEPTH = 40
 
 EXIT_CODES = {
     "other": 1, "bad_args": 2, "blocked_app": 3, "not_frontmost": 4,
-    "element_changed": 5, "no_app": 6, "secure_field": 7, "busy": 8,
+    "element_changed": 5, "no_app": 6, "secure_field": 7, "busy": 8, "no_volume": 9,
 }  # fmt: skip
+
+# capture の保存先は 1 か所に固定(指定する口は無い)。正典は
+# ~/.claude/skills/app-capture/scripts/app_capture.sh の VOLUME / OUT で、2 つを同じ値に保つ。
+CAPTURE_VOLUME = "/Volumes/NVME202502"
+CAPTURE_DIR = "/Volumes/NVME202502/tmp/projects/atoTerminal/app-capture"
 
 OPERABLE_ROLES = {
     "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField",
@@ -398,20 +404,41 @@ def cmd_list(a):
     return list_result(a.app, pid, a.max)
 
 
+def capture_volume_mounted() -> bool:
+    """CAPTURE_VOLUME がマウント点か(未マウントだと同名のフォルダが内蔵に作られる)。"""
+    try:
+        return os.stat(CAPTURE_VOLUME).st_dev != os.stat("/Volumes").st_dev
+    except OSError:
+        return False
+
+
+def capture_path(app: str) -> str:
+    slug = re.sub(r"[^0-9A-Za-z]", "_", app)
+    now = time.time()
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now))
+    ms = int((now % 1) * 1000)
+    return os.path.join(CAPTURE_DIR, f"{slug}_{stamp}_{ms:03d}.png")
+
+
 def cmd_capture(a):
+    if not capture_volume_mounted():
+        raise DriverError(
+            "no_volume", f"外付け SSD({CAPTURE_VOLUME})がマウントされていない。内蔵へは書かない"
+        )
     pid = resolve_app(a.app)
     _activate(a.app)
     time.sleep(0.5)
     win = biggest_window(pid)
     if win is None:
         raise DriverError("other", f"'{a.app}' の画面上のウィンドウが無い")
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    out = capture_path(a.app)
+    os.makedirs(CAPTURE_DIR, exist_ok=True)
     r = subprocess.run(
-        ["screencapture", "-x", "-o", "-l", str(win["id"]), a.out], capture_output=True, text=True
+        ["screencapture", "-x", "-o", "-l", str(win["id"]), out], capture_output=True, text=True
     )
-    if r.returncode != 0 or not os.path.exists(a.out) or os.path.getsize(a.out) == 0:
+    if r.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) == 0:
         raise DriverError("other", f"screencapture に失敗: {r.stderr.strip()}")
-    return {"ok": True, "path": a.out, "window": win}
+    return {"ok": True, "path": out, "window": win}
 
 
 def _press_cgevent(app: str, pid: int, el: dict):
@@ -515,6 +542,10 @@ def cmd_key(a):
     return {"ok": True, "combo": a.combo, "after": after}
 
 
+def _reject_out(_value: str) -> str:
+    raise argparse.ArgumentTypeError(f"保存先は {CAPTURE_DIR} に固定(--out は使えない)")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = _Parser(prog="mac-do driver")
     sub = p.add_subparsers(dest="cmd", required=True, parser_class=_Parser)
@@ -524,7 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max", type=int, default=150)
     s = sub.add_parser("capture")
     s.add_argument("--app", required=True)
-    s.add_argument("--out", required=True)
+    s.add_argument("--out", type=_reject_out, help=argparse.SUPPRESS)
     s = sub.add_parser("click")
     s.add_argument("--app", required=True)
     s.add_argument("--role", required=True)

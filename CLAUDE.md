@@ -44,4 +44,5 @@ MacBook(macOS)のアプリを、アクセシビリティ(AX)API で要素を列�
 
 - `list` の要素が 0 件: 起動した端末(責任プロセス)に「アクセシビリティ」の権限が無い。システム設定で許可する(コマンドでは付けられない)
 - `capture` の画像が真っ黒: 「画面収録」の権限が無い
+- `capture` が `no_volume`(終了コード 9): 外付け SSD(`/Volumes/NVME202502`)が未マウント。保存先は `CAPTURE_DIR` の 1 か所に固定で、変える口は無い(正典は `~/.claude/skills/app-capture/scripts/app_capture.sh` の OUT。2 つを同じ値に保つ)
 - click・type・key が `not_frontmost`: 別のアプリ(Claude など)が前面を取った。対象を前面にして撮り直す

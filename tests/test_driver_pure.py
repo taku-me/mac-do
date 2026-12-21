@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -35,6 +36,32 @@ def test_parse_combo_with_modifiers():
 
 def test_parse_combo_named_key():
     assert drv.parse_combo("return") == (36, 0)
+
+
+def test_capture_parser_rejects_out():
+    with pytest.raises(drv.DriverError) as exc:
+        drv.build_parser().parse_args(["capture", "--app", "TextEdit", "--out", "/tmp/x.png"])
+    assert exc.value.code == "bad_args"
+
+
+def test_capture_parser_accepts_app_only():
+    a = drv.build_parser().parse_args(["capture", "--app", "TextEdit"])
+    assert a.app == "TextEdit"
+
+
+def test_capture_dir_matches_app_capture_sh():
+    script = Path.home() / ".claude/skills/app-capture/scripts/app_capture.sh"
+    text = script.read_text(encoding="utf-8")
+    volume = re.search(r'^VOLUME="([^"]+)"', text, re.M).group(1)
+    out = re.search(r'^OUT="([^"]+)"', text, re.M).group(1)
+    assert out.replace("$VOLUME", volume) == drv.CAPTURE_DIR
+    assert drv.CAPTURE_DIR.startswith(drv.CAPTURE_VOLUME + "/")
+
+
+def test_capture_path_is_under_capture_dir_and_slugged():
+    p = drv.capture_path("My App/1")
+    assert p.startswith(drv.CAPTURE_DIR + "/My_App_1_")
+    assert re.fullmatch(r"My_App_1_\d{8}_\d{6}_\d{3}\.png", Path(p).name)
 
 
 @pytest.mark.parametrize("combo", ["", "nosuchkey", "hyper+a", "cmd+"])

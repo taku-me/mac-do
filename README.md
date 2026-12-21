@@ -118,7 +118,7 @@ atoTerminal(ato)のように、別のプログラムが Mac のアプリを「�
 |---|---|---|
 | `mac-do driver apps` | 画面にウィンドウを出しているアプリの一覧 | `{"ok": true, "apps": [{"name","pid","windows"}]}` |
 | `mac-do driver list --app <名前> [--max 150]` | アプリの操作できそうな部品(ボタン・欄など)の一覧 | `{"ok": true, "app","pid","window","elements":[{"id","role","label","value","x","y","w","h","cx","cy","actions"}],"total","truncated"}` |
-| `mac-do driver capture --app <名前> --out <png>` | アプリのいちばん大きいウィンドウを PNG に撮る | `{"ok": true, "path","window"}` |
+| `mac-do driver capture --app <名前>` | アプリのいちばん大きいウィンドウを PNG に撮る。保存先は `/Volumes/NVME202502/tmp/projects/atoTerminal/app-capture/` の 1 か所に固定で、指定する口は無い(`--out` は `bad_args`)。ファイル名は `<アプリ名>_<日時>_<ミリ秒>.png` | `{"ok": true, "path","window"}` |
 | `mac-do driver click --app <名前> --role <R> --label <L> --cx <X> --cy <Y>` | list で得た部品を押す | `{"ok": true, "method": "axpress"か"cgevent", "clicked", "after"}` |
 | `mac-do driver type --app <名前> --text <T> [--role --label --cx --cy]` | 文字を打つ(部品を指定すればそこへ、無ければ今フォーカスのある欄へ) | `{"ok": true, "typed", "value", "after"}` |
 | `mac-do driver key --app <名前> --combo <C>` | キーを押す(例 `cmd+n`、`escape`、`return`) | `{"ok": true, "combo", "after"}` |
@@ -144,6 +144,7 @@ atoTerminal(ato)のように、別のプログラムが Mac のアプリを「�
 | 6 | no_app | アプリが起動していない |
 | 7 | secure_field | パスワードの欄 |
 | 8 | busy | ほかの操作が動いていてロックが取れない |
+| 9 | no_volume | 外付け SSD(`/Volumes/NVME202502`)がマウントされていない(capture は内蔵へ書かずに止まる) |
 
 ## セットアップに必要なもの
 
