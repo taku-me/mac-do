@@ -17,7 +17,9 @@ AppleScript/Automatorでアプリごとの手順を書く必要がある。mac-d
 という指示だけで正しく選べる」のが売りで、これは決め打ちのルールではなくLLMによる
 意味理解で実現している。
 
-現状(v0.1)はクリックのみ。テキスト入力・ドラッグ・複数手順の連続実行はまだできない。
+自然言語1行の `mac-do "…"` はクリックのみ。文字入力・キー送信は、別のプログラム(atoなど)から
+呼ぶ JSON の口 `mac-do driver`(下の「ato から呼ぶ口(driver)」)でできる。ドラッグ・
+複数手順の連続実行はまだできない。
 
 ## 仕組み(3段階)
 
@@ -106,6 +108,43 @@ mac-do --fallback-ollama "..."             # chakuho不通時にOllamaへ降格�
 
 ランチャー: `~/bin/mac-do`(このrepoの`.venv`を叩くだけ)
 
+## ato から呼ぶ口(driver)
+
+atoTerminal(ato)のように、別のプログラムが Mac のアプリを「見て・押して・打つ」ための口。
+自然言語や LLM は通さず、決まった引数で呼ぶと **JSON を 1 行** stdout に返す。
+(呼び出し側は引数を list で渡す。シェルを通さない)
+
+| 呼び方 | 何をするか | 成功の時の JSON |
+|---|---|---|
+| `mac-do driver apps` | 画面にウィンドウを出しているアプリの一覧 | `{"ok": true, "apps": [{"name","pid","windows"}]}` |
+| `mac-do driver list --app <名前> [--max 150]` | アプリの操作できそうな部品(ボタン・欄など)の一覧 | `{"ok": true, "app","pid","window","elements":[{"id","role","label","value","x","y","w","h","cx","cy","actions"}],"total","truncated"}` |
+| `mac-do driver capture --app <名前> --out <png>` | アプリのいちばん大きいウィンドウを PNG に撮る | `{"ok": true, "path","window"}` |
+| `mac-do driver click --app <名前> --role <R> --label <L> --cx <X> --cy <Y>` | list で得た部品を押す | `{"ok": true, "method": "axpress"か"cgevent", "clicked", "after"}` |
+| `mac-do driver type --app <名前> --text <T> [--role --label --cx --cy]` | 文字を打つ(部品を指定すればそこへ、無ければ今フォーカスのある欄へ) | `{"ok": true, "typed", "value", "after"}` |
+| `mac-do driver key --app <名前> --combo <C>` | キーを押す(例 `cmd+n`、`escape`、`return`) | `{"ok": true, "combo", "after"}` |
+
+- 座標(x・y・cx・cy)はポイント。左上が原点で、サブディスプレイの位置によっては負の値もある。画像のピクセル座標は受け取らない
+- `click` は、押せる部品なら AX の `AXPress`(マウスを動かさない)で押し、できなければ CGEvent でクリックする(`method` に出る)
+- `click`・`type` は、押す前に同じアプリをもう一度列挙し、`role`・`label` が同じで中心が 8 ポイント以内の部品がちょうど 1 つ見つかった時だけ操作する(画面が変わっていたら `element_changed`)
+- `click`・`type`・`key` は、アプリを前面に出して確かめてから送り、送る直前にも前面を確かめ直す。違えば残りを送らず止まる
+- パスワードの欄(`AXSecureTextField`)には打たない
+- `click`・`type`・`key` と `mac-do "…"` のクリックは、`~/.cache/mac-do/act.lock` のロックを取ってから操作する(最大 5 秒待つ)
+- 端末・コードを動かすエディタ・Claude・スクリプトの道具・パスワード管理・遠隔操作のアプリは、`apps` 以外のどのサブコマンドでも、また `mac-do "…"` でも対象にしない(`mac_do_driver.py` の `BLOCKED_APPS` と `BLOCKED_BUNDLE_IDS`)。名前は前後の空白と末尾の `.app` を除き、大文字小文字を区別せずに比べ、さらに bundle identifier でも照らす
+
+失敗の時は `{"ok": false, "error": "<理由>", "code": "<種類>"}` を返し、終了コードは次のとおり。
+
+| 終了コード | code | 意味 |
+|---|---|---|
+| 0 | - | 成功 |
+| 1 | other | その他の失敗 |
+| 2 | bad_args | 引数の誤り(知らないキー名など) |
+| 3 | blocked_app | 拒否のアプリ |
+| 4 | not_frontmost | 対象アプリを前面にできない・送る直前に前面でなくなった |
+| 5 | element_changed | 部品が見つからない・2 つ以上ある |
+| 6 | no_app | アプリが起動していない |
+| 7 | secure_field | パスワードの欄 |
+| 8 | busy | ほかの操作が動いていてロックが取れない |
+
 ## セットアップに必要なもの
 
 - **Accessibility権限**: 画面の要素を読むにもクリックするにもmacOSのAccessibility
@@ -125,7 +164,7 @@ mac-do --fallback-ollama "..."             # chakuho不通時にOllamaへ降格�
 
 ## 制約・既知の問題
 
-- クリックのみ(v0.1)。テキスト入力・ドラッグ・複数手順の連続実行は未実装
+- 自然言語の流れ(`mac-do "…"`)はクリックのみ。文字入力・キーは `mac-do driver` で行う。ドラッグ・複数手順の連続実行は未実装
 - AXが薄いアプリ(ラベル無しcanvas描画など)は対象外。ブラウザ内WebページはChrome用の
   別ツールの領分
 - Electronアプリは`AXManualAccessibility`を明示的にONにしないとAX要素が空で返る
@@ -302,4 +341,8 @@ gx10-claude(GX10側のセッション)との設計協議でchakuho(構造化レ�
 追従させた(`chokkan_select`→`chakuho_select`等)。
 
 </details>
+
+## 改版履歴
+
+- 2026-12-21 ato から呼ぶ JSON の口 driver(apps・list・capture・click・type・key)を足し、端末などのアプリを拒否するようにした (Task #7467)
 

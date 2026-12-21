@@ -199,6 +199,11 @@ def click(cx: int, cy: int):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "driver":
+        import mac_do_driver
+
+        mac_do_driver.main(sys.argv[2:])
+        return
     ap = argparse.ArgumentParser(prog="mac-do")
     ap.add_argument("instruction", nargs="?", help="自然言語の指示")
     ap.add_argument("--app", help="対象アプリ名(省略時は前面アプリ)")
@@ -212,7 +217,11 @@ def main():
     )
     a = ap.parse_args()
 
+    import mac_do_driver
+
     app_name = a.app or frontmost_app_name()
+    if mac_do_driver.is_blocked_name(app_name):
+        sys.exit(f"mac-do: 拒否のアプリのため操作しない: {app_name}")
     if a.app:
         subprocess.run(["osascript", "-e", f'tell application "{a.app}" to activate'])
         time.sleep(1.0)
@@ -291,7 +300,11 @@ def main():
     if a.dry_run:
         print(f"[dry-run] 選択: {tag}")
         return
-    click(e["cx"], e["cy"])
+    try:
+        with mac_do_driver.act_lock():
+            click(e["cx"], e["cy"])
+    except mac_do_driver.DriverError as ex:
+        sys.exit(f"mac-do: {ex.message}")
     print(f"クリック実行: {tag}")
 
 
